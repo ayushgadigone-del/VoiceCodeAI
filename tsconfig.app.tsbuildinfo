@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/main.tsx","./src/data/languagetemplates.ts","./src/engine/syntaxchecker.ts","./src/engine/voicenlu.ts","./src/services/coderunner.ts","./src/services/speechservice.ts","./src/types/ide.ts"],"version":"5.8.3"}
