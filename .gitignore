@@ -12,6 +12,7 @@ dist-ssr/
 # Environment files
 .env
 .env.*
+!.env.example
 
 # OS / IDE files
 .DS_Store
