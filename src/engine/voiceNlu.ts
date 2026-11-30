@@ -1,6 +1,6 @@
 import type { ProgrammingLanguage, VoiceIntent } from '../types/ide';
 
-const LOW_CONFIDENCE_THRESHOLD = 0.45;
+const LOW_CONFIDENCE_THRESHOLD = 0.35;
 
 const DEVANAGARI_MAP: Array<[RegExp, string]> = [
   [/वेरिएबल/g, 'variable'],

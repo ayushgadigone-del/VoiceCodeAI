@@ -51,14 +51,22 @@ export function isSpeechRecognitionSupported(): boolean {
   return typeof window !== 'undefined' && getSpeechRecognitionCtor() !== null;
 }
 
-let ttsSpeaking = false;
+let activeUtterance: SpeechSynthesisUtterance | null = null;
+let lastTtsStartedAt = 0;
+let ttsSafetyDurationMs = 0;
 let lastTtsEndedAt = 0;
 
 export function isTtsActive(): boolean {
-  if (typeof window !== 'undefined' && 'speechSynthesis' in window && window.speechSynthesis.speaking) {
+  const now = Date.now();
+  const synthSpeaking =
+    typeof window !== 'undefined' &&
+    'speechSynthesis' in window &&
+    window.speechSynthesis.speaking;
+
+  if (synthSpeaking && now - lastTtsStartedAt < ttsSafetyDurationMs) {
     return true;
   }
-  return ttsSpeaking || Date.now() - lastTtsEndedAt < 500;
+  return lastTtsEndedAt > 0 && now - lastTtsEndedAt < 250;
 }
 
 export function speakText(text: string, enabled: boolean, rate = 1.0): void {
@@ -68,30 +76,35 @@ export function speakText(text: string, enabled: boolean, rate = 1.0): void {
   try {
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
-    utterance.rate = Math.min(Math.max(rate, 0.7), 1.6);
+    const clampedRate = Math.min(Math.max(rate, 0.7), 1.6);
+    utterance.rate = clampedRate;
     utterance.pitch = 1.0;
     utterance.lang = 'en-IN';
-    ttsSpeaking = true;
-    utterance.onstart = () => {
-      ttsSpeaking = true;
-    };
-    utterance.onend = () => {
-      ttsSpeaking = false;
+    activeUtterance = utterance;
+    lastTtsStartedAt = Date.now();
+    ttsSafetyDurationMs = Math.min(Math.max(Math.round((text.length * 70) / clampedRate), 1200), 6500);
+
+    const markEnded = () => {
+      if (activeUtterance === utterance) {
+        activeUtterance = null;
+      }
+      ttsSafetyDurationMs = 0;
       lastTtsEndedAt = Date.now();
     };
-    utterance.onerror = () => {
-      ttsSpeaking = false;
-      lastTtsEndedAt = Date.now();
-    };
+
+    utterance.onend = markEnded;
+    utterance.onerror = markEnded;
     window.speechSynthesis.speak(utterance);
   } catch {
-    ttsSpeaking = false;
+    activeUtterance = null;
+    ttsSafetyDurationMs = 0;
   }
 }
 
 export function stopSpeaking(): void {
-  ttsSpeaking = false;
-  lastTtsEndedAt = Date.now();
+  activeUtterance = null;
+  ttsSafetyDurationMs = 0;
+  lastTtsEndedAt = 0;
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     window.speechSynthesis.cancel();
   }
