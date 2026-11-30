@@ -409,7 +409,7 @@ export function interpretVoiceCommand(opts: InterpretOptions): VoiceIntent {
     };
   }
 
-  if (/\b(delete|remove|hatao)\b.*\b(last line|aakhri line|final line)\b/i.test(lower)) {
+  if (/\b(delete|remove|hatao)\b.*\b(last line|aakhri line|final line|line)\b/i.test(lower)) {
     return {
       action: 'delete_last_line',
       transcript,
@@ -592,6 +592,90 @@ export function interpretVoiceCommand(opts: InterpretOptions): VoiceIntent {
       transcript,
       confidence,
       codeSnippet: `return ${applySpokenOperators(returnMatch[1])}${semi}`,
+      spokenFeedback: 'Your code has been added successfully.',
+    };
+  }
+
+  // 13. Direct variable assignment ("age = 20", "set age to 20", "ek variable banao age", "variable age")
+  const directAssign = /^(?:set\s+)?([a-zA-Z_]\w*)\s*(?:=|equals|equal to|to)\s+(.+)$/i.exec(normalized);
+  if (directAssign && !/^(if|for|while|print|return)$/i.test(directAssign[1])) {
+    return {
+      action: 'insert_code',
+      transcript,
+      confidence,
+      codeSnippet: buildVariableCode(directAssign[1], directAssign[2], language),
+      spokenFeedback: 'Your code has been added successfully.',
+    };
+  }
+
+  const shortVar = /^(?:ek\s+)?variable\s+(?:banao|likho|named|called)?\s*([a-zA-Z_][\w\s]{0,25})(?:\s+(?:value|equals|=)\s+(.+))?$/i.exec(
+    normalized,
+  );
+  if (shortVar) {
+    return {
+      action: 'insert_code',
+      transcript,
+      confidence,
+      codeSnippet: buildVariableCode(shortVar[1], shortVar[2], language),
+      spokenFeedback: 'Your code has been added successfully.',
+    };
+  }
+
+  // 14. Common beginner program intents ("hello world", "add two numbers", "if condition", "list/array")
+  if (/\bhello\s+world\b/i.test(lower)) {
+    return {
+      action: 'insert_code',
+      transcript,
+      confidence,
+      codeSnippet: buildPrintCode('"Hello, World!"', language),
+      spokenFeedback: 'Your code has been added successfully.',
+    };
+  }
+
+  if (/\b(add|sum)\s+(?:of\s+)?two\s+numbers\b/i.test(lower)) {
+    const snippets: Record<ProgrammingLanguage, string> = {
+      python: 'a = 5\nb = 10\nprint(a + b)',
+      javascript: 'let a = 5;\nlet b = 10;\nconsole.log(a + b);',
+      c: 'int a = 5, b = 10;\nprintf("%d\\n", a + b);',
+      cpp: 'int a = 5, b = 10;\ncout << (a + b) << endl;',
+      java: 'int a = 5, b = 10;\nSystem.out.println(a + b);',
+    };
+    return {
+      action: 'insert_code',
+      transcript,
+      confidence,
+      codeSnippet: snippets[language],
+      spokenFeedback: 'Your code has been added successfully.',
+    };
+  }
+
+  if (/\bif\s+condition\b|\badd\s+if\b/i.test(lower)) {
+    return {
+      action: 'insert_code',
+      transcript,
+      confidence,
+      codeSnippet: buildIfElseCode('age >= 18', language),
+      spokenFeedback: 'Your code has been added successfully.',
+    };
+  }
+
+  const listMatch = /(?:create|make|banao)\s+(?:a\s+|an\s+)?(?:list|array)\s+(?:named|called)?\s*([a-zA-Z_]\w*)?/i.exec(
+    normalized,
+  );
+  if (listMatch) {
+    const name = formatIdentifier(listMatch[1] || 'numbers', language);
+    const snippets: Record<ProgrammingLanguage, string> = {
+      python: `${name} = [1, 2, 3, 4, 5]`,
+      javascript: `const ${name} = [1, 2, 3, 4, 5];`,
+      c: `int ${name}[] = {1, 2, 3, 4, 5};`,
+      cpp: `int ${name}[] = {1, 2, 3, 4, 5};`,
+      java: `int[] ${name} = {1, 2, 3, 4, 5};`,
+    };
+    return {
+      action: 'insert_code',
+      transcript,
+      confidence,
+      codeSnippet: snippets[language],
       spokenFeedback: 'Your code has been added successfully.',
     };
   }

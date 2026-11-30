@@ -134,7 +134,22 @@ export class VoiceRecognitionController {
       return false;
     }
 
-    // Verify microphone permission with noise suppression, then release stream so SpeechRecognition owns the device cleanly
+    const selfEchoPhrases = [
+      "i'm listening",
+      'tell me what code you want to write',
+      'your code has been added successfully',
+      "i couldn't understand that completely",
+      'could you repeat the instruction',
+      'possible syntax error detected',
+      'would you like me to fix it',
+      'your program has executed successfully',
+    ];
+
+    const isLikelySelfEcho = (text: string): boolean => {
+      if (!isTtsActive()) return false;
+      const lower = text.toLowerCase();
+      return selfEchoPhrases.some((p) => lower.includes(p));
+    };
     if (navigator.mediaDevices?.getUserMedia) {
       try {
         const testStream = await navigator.mediaDevices.getUserMedia({
@@ -162,16 +177,13 @@ export class VoiceRecognitionController {
     rec.maxAlternatives = 3;
 
     rec.onresult = (event) => {
-      if (isTtsActive()) {
-        return;
-      }
       let interim = '';
       for (let i = event.resultIndex; i < event.results.length; i++) {
         const result = event.results[i];
         const alt = result[0];
         if (!alt) continue;
         const text = alt.transcript.trim();
-        if (!text) continue;
+        if (!text || isLikelySelfEcho(text)) continue;
 
         if (result.isFinal) {
           const conf = typeof alt.confidence === 'number' && alt.confidence > 0 ? alt.confidence : 0.88;
