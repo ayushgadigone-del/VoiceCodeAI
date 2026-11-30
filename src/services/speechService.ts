@@ -51,6 +51,16 @@ export function isSpeechRecognitionSupported(): boolean {
   return typeof window !== 'undefined' && getSpeechRecognitionCtor() !== null;
 }
 
+let ttsSpeaking = false;
+let lastTtsEndedAt = 0;
+
+export function isTtsActive(): boolean {
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window && window.speechSynthesis.speaking) {
+    return true;
+  }
+  return ttsSpeaking || Date.now() - lastTtsEndedAt < 500;
+}
+
 export function speakText(text: string, enabled: boolean, rate = 1.0): void {
   if (!enabled || !text.trim() || typeof window === 'undefined' || !('speechSynthesis' in window)) {
     return;
@@ -61,13 +71,27 @@ export function speakText(text: string, enabled: boolean, rate = 1.0): void {
     utterance.rate = Math.min(Math.max(rate, 0.7), 1.6);
     utterance.pitch = 1.0;
     utterance.lang = 'en-IN';
+    ttsSpeaking = true;
+    utterance.onstart = () => {
+      ttsSpeaking = true;
+    };
+    utterance.onend = () => {
+      ttsSpeaking = false;
+      lastTtsEndedAt = Date.now();
+    };
+    utterance.onerror = () => {
+      ttsSpeaking = false;
+      lastTtsEndedAt = Date.now();
+    };
     window.speechSynthesis.speak(utterance);
   } catch {
-    // Ignore speech synthesis errors in restricted environments
+    ttsSpeaking = false;
   }
 }
 
 export function stopSpeaking(): void {
+  ttsSpeaking = false;
+  lastTtsEndedAt = Date.now();
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     window.speechSynthesis.cancel();
   }
@@ -82,7 +106,6 @@ export interface SpeechControllerCallbacks {
 
 export class VoiceRecognitionController {
   private recognition: SpeechRecognitionLike | null = null;
-  private micStream: MediaStream | null = null;
   private active = false;
 
   async start(
@@ -98,16 +121,19 @@ export class VoiceRecognitionController {
       return false;
     }
 
-    // Request microphone with noise suppression & echo cancellation
+    // Verify microphone permission with noise suppression, then release stream so SpeechRecognition owns the device cleanly
     if (navigator.mediaDevices?.getUserMedia) {
       try {
-        this.micStream = await navigator.mediaDevices.getUserMedia({
+        const testStream = await navigator.mediaDevices.getUserMedia({
           audio: {
             noiseSuppression,
             echoCancellation: true,
             autoGainControl: true,
           },
         });
+        for (const track of testStream.getTracks()) {
+          track.stop();
+        }
       } catch {
         callbacks.onError(
           'Microphone permission was denied or unavailable. Switched to Demo Mode so you can test all voice commands.',
@@ -120,19 +146,25 @@ export class VoiceRecognitionController {
     rec.lang = SPOKEN_LANGUAGES[spokenLanguage].bcp47;
     rec.continuous = true;
     rec.interimResults = true;
-    rec.maxAlternatives = 1;
+    rec.maxAlternatives = 3;
 
     rec.onresult = (event) => {
+      if (isTtsActive()) {
+        return;
+      }
       let interim = '';
       for (let i = event.resultIndex; i < event.results.length; i++) {
         const result = event.results[i];
         const alt = result[0];
         if (!alt) continue;
+        const text = alt.transcript.trim();
+        if (!text) continue;
+
         if (result.isFinal) {
           const conf = typeof alt.confidence === 'number' && alt.confidence > 0 ? alt.confidence : 0.88;
-          callbacks.onFinal(alt.transcript.trim(), conf);
+          callbacks.onFinal(text, conf);
         } else {
-          interim += alt.transcript;
+          interim += (interim ? ' ' : '') + text;
         }
       }
       if (interim.trim()) {
@@ -144,17 +176,24 @@ export class VoiceRecognitionController {
       if (event.error === 'no-speech' || event.error === 'aborted') {
         return;
       }
+      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+        this.stop();
+        callbacks.onError('Microphone access was blocked by the browser. Please allow microphone permission.');
+        return;
+      }
       callbacks.onError(`Speech recognition error: ${event.error}`);
     };
 
     rec.onend = () => {
       if (this.active) {
-        try {
-          rec.start();
-        } catch {
-          this.stop();
-          callbacks.onEnd();
-        }
+        window.setTimeout(() => {
+          if (!this.active || !this.recognition) return;
+          try {
+            rec.start();
+          } catch {
+            // Ignore InvalidStateError if already restarting
+          }
+        }, 150);
       } else {
         callbacks.onEnd();
       }
@@ -181,12 +220,6 @@ export class VoiceRecognitionController {
         // ignore
       }
       this.recognition = null;
-    }
-    if (this.micStream) {
-      for (const track of this.micStream.getTracks()) {
-        track.stop();
-      }
-      this.micStream = null;
     }
   }
 }

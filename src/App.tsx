@@ -403,9 +403,11 @@ export default function App() {
     processRef.current = processTranscript;
   }, [processTranscript]);
 
-  const startListening = useCallback(async () => {
-    if (demoMode) {
-      announce("Demo mode is active. Select a demo voice command or type one below.");
+  const startListening = useCallback(async (langOverride?: SpokenLanguage) => {
+    if (demoMode && isSpeechRecognitionSupported()) {
+      setDemoMode(false);
+    } else if (demoMode) {
+      announce("Browser speech recognition is unavailable here. Select a demo voice command or type one below.");
       return;
     }
 
@@ -413,8 +415,9 @@ export default function App() {
       speechCtrlRef.current = new VoiceRecognitionController();
     }
 
+    const activeLang = langOverride ?? spokenLanguage;
     const started = await speechCtrlRef.current.start(
-      spokenLanguage,
+      activeLang,
       accessibility.noiseSuppression,
       {
         onInterim: (text) => setInterimText(text),
@@ -545,6 +548,10 @@ export default function App() {
                 const val = e.target.value as SpokenLanguage;
                 setSpokenLanguage(val);
                 announce(`Spoken language set to ${SPOKEN_LANGUAGES[val].label}.`);
+                if (isListening) {
+                  speechCtrlRef.current?.stop();
+                  void startListening(val);
+                }
               }}
             >
               {Object.values(SPOKEN_LANGUAGES).map((lang) => (
